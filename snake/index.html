@@ -245,7 +245,7 @@
       const resumeBtn = document.getElementById('resumeBtn');
       const restartBtn = document.getElementById('restartBtn');
 
-      let snake, prevSnake, dir, pendingDir, fruit, fruitTime;
+      let snake, prevSnake, dir, dirQueue, fruit, fruitTime;
       let score, best, speed, alive, paused, lastTime, acc;
 
       // Safe localStorage read for high score
@@ -268,7 +268,7 @@
         ];
         prevSnake = snake.map(s => ({ ...s }));
         dir = { x: -1, y: 0 };
-        pendingDir = { ...dir };
+        dirQueue = [];
         score = 0;
         speed = 150;
         alive = true;
@@ -288,6 +288,7 @@
 
       /**
        * Places fruit on a random unoccupied grid cell.
+       * Golden fruit has a 10% chance and is worth 30 points instead of 10.
        */
       function placeFruit() {
         const free = [];
@@ -298,18 +299,21 @@
             }
           }
         }
-        fruit = free.length ? free[(Math.random() * free.length) | 0] : null;
+        const cell = free.length ? free[(Math.random() * free.length) | 0] : null;
+        fruit = cell ? { x: cell.x, y: cell.y, golden: Math.random() < 0.1 } : null;
         fruitTime = performance.now();
       }
 
       /**
-       * Queues a steering direction while preventing 180-degree reversals.
+       * Queues a steering direction (up to two per tick) while preventing
+       * 180-degree reversals and duplicate directions.
        */
       function setDir(x, y) {
         if (!alive) return;
-        if (dir.x === -x && dir.y === -y) return;
-        if (pendingDir.x === -x && pendingDir.y === -y) return;
-        pendingDir = { x, y };
+        const last = dirQueue.length ? dirQueue[dirQueue.length - 1] : dir;
+        if (last.x === -x && last.y === -y) return;
+        if (last.x === x && last.y === y) return;
+        if (dirQueue.length < 2) dirQueue.push({ x, y });
         if (paused) togglePause();
       }
 
@@ -318,7 +322,7 @@
        */
       function step() {
         prevSnake = snake.map(s => ({ ...s }));
-        dir = pendingDir;
+        if (dirQueue.length) dir = dirQueue.shift();
         const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
 
         const hitWall = head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS;
@@ -345,7 +349,7 @@
 
         snake.unshift(head);
         if (fruit && head.x === fruit.x && head.y === fruit.y) {
-          score += 10;
+          score += fruit.golden ? 30 : 10;
           scoreEl.innerHTML = 'SCORE:&nbsp;' + score;
           scoreEl.classList.remove('bump');
           void scoreEl.offsetWidth;
@@ -426,14 +430,18 @@
           const pulse = 1 + 0.05 * Math.sin(now / 280);
           const fr = CELL * 0.42 * ease * pulse;
 
+          const main = fruit.golden ? '#facc15' : '#f97316';
+          const glow = fruit.golden ? 'rgba(250,204,21,0.18)' : 'rgba(249,115,22,0.18)';
+          const shadow = fruit.golden ? 'rgba(250,204,21,0.55)' : 'rgba(249,115,22,0.55)';
+
           if (fr > 0.5) {
-            ctx.fillStyle = 'rgba(249,115,22,0.18)';
+            ctx.fillStyle = glow;
             ctx.beginPath();
             ctx.arc(fx, fy, fr * 1.6, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.fillStyle = '#f97316';
-            ctx.shadowColor = 'rgba(249,115,22,0.55)';
+            ctx.fillStyle = main;
+            ctx.shadowColor = shadow;
             ctx.shadowBlur = 18;
             ctx.beginPath();
             ctx.arc(fx, fy, fr, 0, Math.PI * 2);
@@ -551,6 +559,11 @@
         if (paused) togglePause();
       });
       restartBtn.addEventListener('click', reset);
+
+      // Auto-pause when the tab is hidden
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && alive && !paused) togglePause();
+      });
 
       // Touch swipe controls
       let touchStart = null;
